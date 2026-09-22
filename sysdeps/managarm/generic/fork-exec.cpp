@@ -26,8 +26,6 @@
 #include <posix.frigg_bragi.hpp>
 #include <protocols/posix/supercalls.hpp>
 
-extern "C" void __dlapi_postfork();
-
 namespace mlibc {
 
 pid_t Sysdeps<FutexTid>::operator()() {
@@ -88,7 +86,6 @@ int Sysdeps<Waitpid>::operator()(pid_t pid, int *status, int flags, struct rusag
 	auto [offer, send_head, recv_resp] = exchangeMsgsSyncCancellable(
 	    getPosixLane(),
 	    req.cancellation_id(),
-	    -1,
 	    helix_ng::offer(
 	        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()), helix_ng::recvInline()
 	    )
@@ -221,7 +218,6 @@ int Sysdeps<Fork>::operator()(pid_t *child) {
 	if (!out) {
 		clearCachedInfos();
 		globalQueue.recreateQueue();
-		__dlapi_postfork();
 	}
 
 	res = sigprocmask(SIG_SETMASK, &former_sigset, nullptr);

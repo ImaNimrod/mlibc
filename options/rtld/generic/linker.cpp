@@ -98,6 +98,7 @@ unsigned long getauxval(unsigned long type) {
 	}
 }
 
+
 #if defined(__riscv)
 
 #include <sys/hwprobe.h>
@@ -145,6 +146,8 @@ elf_addr handleIfunc(elf_addr addr) {
 		return reinterpret_cast<ifunc_handler>(addr)(&ifunc_arg);
 	#elif defined(__i386__) || defined(__x86_64__) || defined(__m68k__)
 		return reinterpret_cast<ifunc_handler>(addr)();
+	#else
+	#	error Unknown architecture
 	#endif
 }
 
@@ -522,8 +525,8 @@ void doDestruct(SharedObject *object);
 void ObjectRepository::destructObjects() {
 	while (_destructQueue.size() > 0) {
 		auto top = _destructQueue.top();
-		doDestruct(top);
 		_destructQueue.pop();
+		doDestruct(top);
 	}
 }
 
@@ -1368,6 +1371,8 @@ void doInitialize(SharedObject *object) {
 void doDestruct(SharedObject *object) {
 	if(!object->wasInitialized || object->wasDestroyed)
 		return;
+	// Mark the object before running user code so recursive exit cannot run it twice.
+	object->wasDestroyed = true;
 
 	if(rtldConfig.debugVerbose)
 		mlibc::infoLogger() << "rtld: Destruct " << object->name << frg::endlog;
@@ -1385,7 +1390,6 @@ void doDestruct(SharedObject *object) {
 
 	if(rtldConfig.debugVerbose)
 		mlibc::infoLogger() << "rtld: Object destruction complete" << frg::endlog;
-	object->wasDestroyed = true;
 }
 
 // --------------------------------------------------------
@@ -1834,6 +1838,9 @@ void Loader::linkObjects(SharedObject *root) {
 		if(object->dynamic == nullptr)
 			continue;
 
+		if (object->skipRelocation)
+			continue;
+
 		if(rtldConfig.debugVerbose)
 			mlibc::infoLogger() << "rtld: Linking " << object->name << frg::endlog;
 
@@ -2082,7 +2089,9 @@ void Loader::initObjects(ObjectRepository *repository) {
 
 	for(auto object : _initQueue) {
 		if(!object->wasInitialized) {
-			doInitialize(object);
+			if (!object->skipInit)
+				doInitialize(object);
+			
 			repository->addObjectToDestructQueue(object);
 		}
 	}
@@ -2487,4 +2496,3 @@ void Loader::_processLazyRelocations(SharedObject *object) {
 		}
 	}
 }
-
