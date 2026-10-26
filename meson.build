@@ -68,6 +68,7 @@ if not headers_only
 	endif
 
 	ifunc_check = '''
+	static_assert(__has_attribute(ifunc));
 	void my_func_impl() {}
 
 	extern "C" void (*resolver())() {
@@ -233,6 +234,12 @@ if default_library_paths.length() == 0
 	endif
 endif
 
+if get_option('mlibc_abi') == 'next'
+	mlibc_abi = 8
+else
+	mlibc_abi = get_option('mlibc_abi').to_int()
+endif
+
 internal_conf.set_quoted('MLIBC_SYSTEM_NAME', host_machine.system())
 internal_conf.set_quoted('MLIBC_DEFAULT_LIBRARY_PATHS', '\\n'.join(default_library_paths))
 internal_conf.set('MLIBC_NUM_DEFAULT_LIBRARY_PATHS', default_library_paths.length())
@@ -281,11 +288,6 @@ elif host_machine.system() == 'managarm'
 	internal_conf.set10('MLIBC_MMAP_ALLOCATE_DSO', true)
 	internal_conf.set10('MLIBC_MAP_FILE_WINDOWS', true)
 	subdir('sysdeps/managarm')
-elif host_machine.system() == 'ironclad'
-	rtld_include_dirs += include_directories('sysdeps/ironclad/include')
-	libc_include_dirs += include_directories('sysdeps/ironclad/include')
-	internal_conf.set10('MLIBC_MMAP_ALLOCATE_DSO', true)
-	subdir('sysdeps/ironclad')
 elif host_machine.system() == 'keyronex'
 	rtld_include_dirs += include_directories('sysdeps/keyronex/include')
 	libc_include_dirs += include_directories('sysdeps/keyronex/include')
@@ -351,6 +353,7 @@ linux_eventfd_option = sysdep_supported_options.get('linux-eventfd', linux_optio
 linux_reboot_option = sysdep_supported_options.get('linux-reboot', linux_option)
 linux_wrappers_option = linux_option and sysdep_supported_options.get('linux_wrappers', false)
 
+mlibc_conf.set('__MLIBC_ABI', mlibc_abi)
 mlibc_conf.set10('__MLIBC_POSIX_OPTION', posix_option)
 mlibc_conf.set10('__MLIBC_LINUX_OPTION', linux_option)
 mlibc_conf.set10('__MLIBC_GLIBC_OPTION', glibc_option)
@@ -701,7 +704,12 @@ if not headers_only
 	library('resolv', 'dummy-libs/libresolv/src/dummy.cpp', cpp_args: libc_cpp_args, link_args: mlibc_link_args, install: true)
 	library('dl', 'dummy-libs/libdl/src/dummy.cpp', cpp_args: libc_cpp_args, link_args: mlibc_link_args, install: true)
 	library('ssp', 'dummy-libs/libssp/src/dummy.cpp', cpp_args: libc_cpp_args, link_args: mlibc_link_args, install: true)
-	library('ssp_nonshared', 'dummy-libs/libssp_nonshared/src/dummy.cpp', cpp_args: libc_cpp_args, link_args: mlibc_link_args, install: true)
+	if mlibc_abi >= 8
+		static_library('ssp_nonshared', 'dummy-libs/libssp_nonshared/src/dummy.cpp', cpp_args: libc_cpp_args, link_args: mlibc_link_args, install: true)
+	else
+		# ABI 7 shipped libssp_nonshared as a shared library that binaries depend on.
+		library('ssp_nonshared', 'dummy-libs/libssp_nonshared/src/shared-dummy.cpp', cpp_args: libc_cpp_args, link_args: mlibc_link_args, install: true)
+	endif
 endif
 
 summary_info = {}
@@ -712,6 +720,7 @@ summary(summary_info, bool_yn: true, section: 'tests')
 
 summary_info = {}
 summary_info += {'headers-only': headers_only}
+summary_info += {'ABI': mlibc_abi}
 summary_info += {'POSIX option': get_option('posix_option')}
 summary_info += {'Linux option': get_option('linux_option')}
 summary_info += {'glibc option': get_option('glibc_option')}
