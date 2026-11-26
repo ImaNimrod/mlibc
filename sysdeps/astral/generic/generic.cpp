@@ -884,8 +884,8 @@ leave:
 
 	extern "C" void __mlibc_thread_entry();
 
-	int Sysdeps<Clone>::operator()(void *tcb, pid_t *pid_out, void *stack) {
-		(void)tcb;
+	int Sysdeps<Clone>::operator()(void *tp, pid_t *pid_out, void *stack) {
+		(void)tp;
 		long ret;
 		long err = syscall(SYSCALL_NEWTHREAD, &ret, (uintptr_t)__mlibc_thread_entry, (uintptr_t)stack);
 		*pid_out = ret;
@@ -983,7 +983,9 @@ leave:
 		return syscall(SYSCALL_FTRUNCATE, &ret, fd, size);
 	}
 
-	int Sysdeps<Sleep>::operator()(time_t *secs, long *nanos) {
+	int Sysdeps<Sleep>::operator()(clockid_t clockid, time_t *secs, long *nanos) {
+		if (clockid != CLOCK_REALTIME && clockid != CLOCK_TAI && clockid != CLOCK_MONOTONIC)
+			return EINVAL;
 		struct timespec ts;
 		ts.tv_sec = *secs;
 		ts.tv_nsec = *nanos;
@@ -1290,7 +1292,7 @@ leave:
 		__builtin_unreachable();
 	}
 
-	int Sysdeps<TcbSet>::operator()(void *pointer) {
+	int Sysdeps<TpSet>::operator()(void *pointer) {
 		long r;
 		return syscall(SYSCALL_ARCHCTL, &r, ARCH_CTL_SET_FSBASE, (uint64_t)pointer);
 	}

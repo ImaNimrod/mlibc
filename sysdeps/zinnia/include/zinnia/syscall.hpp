@@ -32,9 +32,9 @@
 #define SYSCALL_GETPPID 24
 #define SYSCALL_WAITID 25
 #define SYSCALL_WAITPID 26
-#define SYSCALL_PREAD 27
+#define SYSCALL_PREADV 27
 #define SYSCALL_READV 28
-#define SYSCALL_PWRITE 29
+#define SYSCALL_PWRITEV 29
 #define SYSCALL_WRITEV 30
 #define SYSCALL_SEEK 31
 #define SYSCALL_IOCTL 32
@@ -187,18 +187,6 @@
 #define ZINNIA_ASM_REG_A4 "a4"
 #define ZINNIA_ASM_REG_A5 "a5"
 #define ZINNIA_ASM_SYSCALL "ecall"
-#define ZINNIA_ASM_CLOBBER "memory"
-#elif defined(__loongarch64)
-#define ZINNIA_ASM_REG_NUM "a7"
-#define ZINNIA_ASM_REG_RET "a0"
-#define ZINNIA_ASM_REG_ERR "a1"
-#define ZINNIA_ASM_REG_A0 "a0"
-#define ZINNIA_ASM_REG_A1 "a1"
-#define ZINNIA_ASM_REG_A2 "a2"
-#define ZINNIA_ASM_REG_A3 "a3"
-#define ZINNIA_ASM_REG_A4 "a4"
-#define ZINNIA_ASM_REG_A5 "a5"
-#define ZINNIA_ASM_SYSCALL "syscall 0"
 #define ZINNIA_ASM_CLOBBER "memory"
 #else
 #error "Unsupported architecture!"

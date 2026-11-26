@@ -14,6 +14,7 @@
 #include <termios.h>
 #include <unistd.h>
 #include <utmpx.h>
+#include <fcntl.h>
 
 #include <bits/ensure.h>
 #include <mlibc-config.h>
@@ -25,6 +26,11 @@
 #include <mlibc/getopt.hpp>
 #include <mlibc/thread.hpp>
 #include <mlibc/utmp.hpp>
+
+// TIOCGPGRP and TIOCSPGRP for default implementations
+#if __MLIBC_LINUX_OPTION || __MLIBC_BSD_OPTION
+#include <sys/ioctl.h>
+#endif
 
 namespace {
 
@@ -293,19 +299,9 @@ int ftruncate(int fd, off_t size) {
 [[gnu::alias("ftruncate")]] int ftruncate64(int fd, off64_t size);
 #endif /* !__MLIBC_LINUX_OPTION */
 
-char *getcwd(char *buffer, size_t size) {
-	if (buffer) {
-		if (size == 0) {
-			errno = EINVAL;
-			return nullptr;
-		}
-	} else if (!buffer) {
-		if (size == 0)
-			size = PATH_MAX;
+namespace {
 
-		buffer = (char *)malloc(size);
-	}
-
+char *getcwd_impl(char *buffer, size_t size) {
 	if constexpr (mlibc::IsImplemented<GetCwd>) {
 		if(int e = mlibc::sysdep_or_panic<GetCwd>(buffer, size); e) {
 			errno = e;
@@ -441,6 +437,35 @@ char *getcwd(char *buffer, size_t size) {
 	return buffer;
 }
 
+} // namespace
+
+char *getcwd(char *buffer, size_t size) {
+	if (buffer) {
+		if (size == 0) {
+			errno = EINVAL;
+			return nullptr;
+		}
+		return getcwd_impl(buffer, size);
+	}
+
+	if (size == 0)
+		size = PATH_MAX;
+
+	buffer = (char *)malloc(size);
+	if (!buffer) {
+		errno = ENOMEM;
+		return nullptr;
+	}
+
+	char *ret = getcwd_impl(buffer, size);
+	if (!ret) {
+		int e = errno;
+		free(buffer);
+		errno = e;
+	}
+	return ret;
+}
+
 int getgroups(int size, gid_t list[]) {
 	int ret;
 	if(int e = mlibc::sysdep_or_enosys<GetGroups>(size, list, &ret); e) {
@@ -572,13 +597,12 @@ int linkat(int olddirfd, const char *old_path, int newdirfd, const char *new_pat
 
 // Code take from musl
 int lockf(int fd, int op, off_t size) {
-	struct flock l = {
-		.l_type = F_WRLCK,
-		.l_whence = SEEK_CUR,
-		.l_start = 0,
-		.l_len = size,
-		.l_pid = 0,
-	};
+	struct flock l = {};
+	l.l_type = F_WRLCK;
+	l.l_whence = SEEK_CUR;
+	l.l_start = 0;
+	l.l_len = size;
+	l.l_pid = 0;
 
 	switch(op) {
 		case F_TEST:
@@ -1028,23 +1052,52 @@ long sysconf(int number) {
 }
 
 pid_t tcgetpgrp(int fd) {
-	int pgrp, scratch;
-	if(int e = mlibc::sysdep_or_enosys<Ioctl>(fd, TIOCGPGRP, &pgrp, &scratch); e) {
-		errno = e;
-		return -1;
+	pid_t pgrp = -1;
+	if constexpr (mlibc::IsImplemented<Tcgetpgrp>) {
+		if (auto e = mlibc::sysdep_or_enosys<Tcgetpgrp>(fd, &pgrp); e) {
+			errno = e;
+			return -1;
+		}
+		return pgrp;
 	}
 
-	return pgrp;
+	#ifdef TIOCGPGRP
+	if constexpr (mlibc::IsImplemented<Ioctl>) {
+		int scratch;
+		if(int e = mlibc::sysdep_or_enosys<Ioctl>(fd, TIOCGPGRP, &pgrp, &scratch); e) {
+			errno = e;
+			return -1;
+		}
+		return pgrp;
+	}
+	#endif
+	mlibc::sysdep_or_enosys<Tcgetpgrp>(fd, &pgrp);
+	errno = ENOSYS;
+	return -1;
 }
 
 int tcsetpgrp(int fd, pid_t pgrp) {
-	int scratch;
-	if(int e = mlibc::sysdep_or_enosys<Ioctl>(fd, TIOCSPGRP, &pgrp, &scratch); e) {
-		errno = e;
-		return -1;
+	if constexpr (mlibc::IsImplemented<Tcsetpgrp>) {
+		if (auto e = mlibc::sysdep_or_enosys<Tcsetpgrp>(fd, pgrp); e) {
+			errno = e;
+			return -1;
+		}
+		return 0;
 	}
 
-	return 0;
+	#ifdef TIOCSPGRP
+	if constexpr (mlibc::IsImplemented<Ioctl>) {
+		int scratch;
+		if(int e = mlibc::sysdep_or_enosys<Ioctl>(fd, TIOCSPGRP, &pgrp, &scratch); e) {
+			errno = e;
+			return -1;
+		}
+		return 0;
+	}
+	#endif
+	mlibc::sysdep_or_enosys<Tcsetpgrp>(fd, pgrp);
+	errno = ENOSYS;
+	return -1;
 }
 
 int truncate(const char *path, off_t length) {
@@ -1231,7 +1284,7 @@ unsigned int sleep(unsigned int secs) {
 		MLIBC_MISSING_SYSDEP();
 		__ensure(!"Cannot continue without sys_sleep()");
 	}
-	mlibc::sysdep_or_panic<Sleep>(&seconds, &nanos);
+	mlibc::sysdep_or_panic<Sleep>(CLOCK_REALTIME, &seconds, &nanos);
 	return seconds;
 }
 
@@ -1245,7 +1298,7 @@ int usleep(useconds_t usecs) {
 		MLIBC_MISSING_SYSDEP();
 		__ensure(!"Cannot continue without sys_sleep()");
 	}
-	if (int e = mlibc::sysdep_or_panic<Sleep>(&seconds, &nanos); e) {
+	if (int e = mlibc::sysdep_or_panic<Sleep>(CLOCK_REALTIME, &seconds, &nanos); e) {
 		errno = e;
 		return -1;
 	}

@@ -3,8 +3,10 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <frg/vector.hpp>
 #include <limits.h>
 #include <mlibc/all-sysdeps.hpp>
+#include <mlibc/allocator.hpp>
 #include <mlibc/debug.hpp>
 #include <mlibc/tcb.hpp>
 #include <sched.h>
@@ -21,6 +23,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 namespace mlibc {
@@ -95,6 +98,14 @@ int Sysdeps<Mkdir>::operator()(const char *path, mode_t mode) {
 	return sysdep<Mkdirat>(AT_FDCWD, path, mode);
 }
 
+int Sysdeps<Mknodat>::operator()(int dirfd, const char *path, int mode, int dev) {
+	return -SYSCALL4(SYS_MKNODAT, dirfd, path, mode, dev);
+}
+
+int Sysdeps<Mkfifoat>::operator()(int dirfd, const char *path, mode_t mode) {
+	return sysdep<Mknodat>(dirfd, path, S_IFIFO | mode, 0);
+}
+
 int Sysdeps<VmMap>::operator()(
     void *addr, size_t size, int prot, int flags, int fd, off_t offset, void **window
 ) {
@@ -142,7 +153,7 @@ int Sysdeps<AnonFree>::operator()(void *pointer, size_t size) {
 	return sysdep<VmUnmap>(pointer, size);
 }
 
-int Sysdeps<TcbSet>::operator()(void *pointer) { return -SYSCALL1(SYS_SETTLS, (uintptr_t)pointer); }
+int Sysdeps<TpSet>::operator()(void *pointer) { return -SYSCALL1(SYS_SETTLS, (uintptr_t)pointer); }
 
 int Sysdeps<ClockGet>::operator()(int clock, time_t *secs, long *nanos) {
 	return -SYSCALL3(SYS_CLOCK_GETTIME, clock, secs, nanos);
@@ -243,6 +254,34 @@ Sysdeps<Pwrite>::operator()(int fd, const void *buf, size_t n, off_t off, ssize_
 	*bytes_written = s;
 	return 0;
 }
+
+#ifndef MLIBC_BUILDING_RTLD
+// TODO: this implementation is not safe to use in signal contexts
+int Sysdeps<Writev>::operator()(int fd, const struct iovec *iovs, int iovc, ssize_t *bytes_written) {
+	size_t bytes = 0;
+	for(int i = 0; i < iovc; i++) {
+		if(SSIZE_MAX - bytes < iovs[i].iov_len)
+			return EINVAL;
+		bytes += iovs[i].iov_len;
+	}
+	frg::vector<char, MemoryAllocator> buffer{getAllocator()};
+	buffer.resize(bytes);
+
+	size_t to_copy = bytes;
+	char *bp = buffer.data();
+	for(int i = 0; i < iovc; i++) {
+		size_t copy = frg::min(iovs[i].iov_len, to_copy);
+
+		bp = (char *)memcpy((void *)bp, (void *)iovs[i].iov_base, copy) + copy;
+
+		to_copy -= copy;
+		if(to_copy == 0)
+			break;
+	}
+
+	return sysdep<Write>(fd, buffer.data(), bytes, bytes_written);
+}
+#endif
 
 int Sysdeps<Dup2>::operator()(int fd, int flags, int newfd) {
 	(void)flags;
@@ -409,12 +448,17 @@ int Sysdeps<Chdir>::operator()(const char *path) { return -SYSCALL1(SYS_CHDIR, p
 int Sysdeps<Fchdir>::operator()(int fd) { return -SYSCALL1(SYS_FCHDIR, fd); }
 
 int
-Sysdeps<Readlink>::operator()(const char *path, void *buffer, size_t max_size, ssize_t *length) {
-	long err = SYSCALL3(SYS_READLINK, path, buffer, max_size);
+Sysdeps<Readlinkat>::operator()(int dirfd, const char *path, void *buffer, size_t max_size, ssize_t *length) {
+	long err = SYSCALL4(SYS_READLINKAT, dirfd, path, buffer, max_size);
 	if (err < 0)
 		return -err;
 	*length = err;
 	return 0;
+}
+
+int
+Sysdeps<Readlink>::operator()(const char *path, void *buffer, size_t max_size, ssize_t *length) {
+	return sysdep<Readlinkat>(AT_FDCWD, path, buffer, max_size, length);
 }
 
 int Sysdeps<OpenDir>::operator()(const char *path, int *handle) {
@@ -558,7 +602,11 @@ int Sysdeps<Peername>::operator()(
 	return 0;
 }
 
-int Sysdeps<Sleep>::operator()(time_t *secs, long *nanos) {
+int Sysdeps<Sleep>::operator()(clockid_t clockid, time_t *secs, long *nanos) {
+	if (clockid != CLOCK_REALTIME && clockid != CLOCK_TAI && clockid != CLOCK_MONOTONIC)
+		return EINVAL;
+	if (*secs < 0 || *nanos < 0 || *nanos > 999999999)
+		return EINVAL;
 	useconds_t usec = (*secs * 1000000) + (*nanos / 1000);
 	SYSCALL1(SYS_USLEEP, usec);
 	return 0;
@@ -828,9 +876,9 @@ int Sysdeps<Sysconf>::operator()(int number, long *result) {
 
 #ifndef MLIBC_BUILDING_RTLD
 extern "C" void __mlibc_thread_entry();
-int Sysdeps<Clone>::operator()(void *tcb, pid_t *pid_out, void *stack) {
+int Sysdeps<Clone>::operator()(void *tp, pid_t *pid_out, void *stack) {
 	long ret = SYSCALL4(
-	    SYS_CREATE_THREAD, (uintptr_t)stack, (uintptr_t)tcb, (void *)__mlibc_thread_entry, nullptr
+	    SYS_CREATE_THREAD, (uintptr_t)stack, (uintptr_t)tp, (void *)__mlibc_thread_entry, nullptr
 	);
 	if (ret < 0)
 		return -ret;

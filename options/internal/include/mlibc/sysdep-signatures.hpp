@@ -1,6 +1,7 @@
 #ifndef MLIBC_SYSDEP_SIGNATURES
 #define MLIBC_SYSDEP_SIGNATURES
 
+#include <abi-bits/clockid_t.h>
 #include <abi-bits/mode_t.h>
 #include <abi-bits/pid_t.h>
 #include <abi-bits/resource.h>
@@ -51,7 +52,7 @@ SYSDEP_FUNC(Stat, mlibc::fsfd_target fsfdt, int fd, const char *path, int flags,
 SYSDEP_FUNC(VmMap, void *hint, size_t size, int prot, int flags, int fd, off_t offset, void **window);
 SYSDEP_FUNC(VmUnmap, void *pointer, size_t size);
 SYSDEP_FUNC(VmProtect, void *pointer, size_t size, int prot);
-SYSDEP_FUNC(TcbSet, void *pointer);
+SYSDEP_FUNC(TpSet, void *pointer);
 #if defined(__riscv)
 SYSDEP_FUNC(RiscvHwprobe, struct riscv_hwprobe *pairs, size_t pair_count, size_t cpusetsize, cpu_set_t *cpus, unsigned int flags);
 #endif
@@ -59,8 +60,8 @@ SYSDEP_FUNC(RiscvHwprobe, struct riscv_hwprobe *pairs, size_t pair_count, size_t
 // ANSI option sysdeps
 SYSDEP_FUNC_NORETURN(Exit, int status);
 SYSDEP_FUNC_NORETURN(ThreadExit);
-SYSDEP_FUNC(PrepareStack, void **stack, void *entry, void *user_arg, void* tcb, size_t *stack_size, size_t *guard_size, void **stack_base);
-SYSDEP_FUNC(Clone, void *tcb, pid_t *pid_out, void *stack);
+SYSDEP_FUNC(PrepareStack, void **stack, void *entry, void *user_arg, void* tp, size_t *stack_size, size_t *guard_size, void **stack_base);
+SYSDEP_FUNC(Clone, void *tp, pid_t *pid_out, void *stack);
 SYSDEP_FUNC(FutexWait, int *pointer, int expected, const struct timespec *time);
 SYSDEP_FUNC(FutexWake, int *pointer, bool all);
 SYSDEP_FUNC(Open, const char *pathname, int flags, mode_t mode, int *fd);
@@ -75,7 +76,7 @@ SYSDEP_FUNC(Close, int fd);
 SYSDEP_FUNC(ClockGet, int clock, time_t *secs, long *nanos);
 SYSDEP_FUNC(ClockSet, int clock, time_t secs, long nanos);
 SYSDEP_FUNC(ClockGetres, int clock, time_t *secs, long *nanos);
-SYSDEP_FUNC(Sleep, time_t *secs, long *nanos);
+SYSDEP_FUNC(Sleep, clockid_t clockid, time_t *secs, long *nanos);
 SYSDEP_FUNC(Isatty, int fd);
 SYSDEP_FUNC(Rmdir, const char *path);
 SYSDEP_FUNC(Unlinkat, int dirfd, const char *path, int flags);
@@ -102,6 +103,8 @@ SYSDEP_FUNC(VmReadahead, void *pointer, size_t size);
 SYSDEP_FUNC(Readv, int fd, const struct iovec *iovs, int iovc, ssize_t *bytes_read);
 SYSDEP_FUNC(Writev, int fd, const struct iovec *iovs, int iovc, ssize_t *bytes_written);
 SYSDEP_FUNC(Pwrite, int fd, const void *buf, size_t n, off_t off, ssize_t *bytes_read);
+SYSDEP_FUNC(Preadv, int fd, const struct iovec *iovs, int iovc, off_t off, ssize_t *bytes_read);
+SYSDEP_FUNC(Pwritev, int fd, const struct iovec *iovs, int iovc, off_t off, ssize_t *bytes_written);
 SYSDEP_FUNC(Access, const char *path, int mode);
 SYSDEP_FUNC(Faccessat, int dirfd, const char *pathname, int mode, int flags);
 SYSDEP_FUNC(Dup, int fd, int flags, int *newfd);
@@ -177,7 +180,7 @@ SYSDEP_FUNC(Munlock, const void *addr, size_t length);
 SYSDEP_FUNC(Mlockall, int flags);
 SYSDEP_FUNC(Munlockall);
 SYSDEP_FUNC(Mincore, void *addr, size_t length, unsigned char *vec);
-SYSDEP_FUNC(VmRemap, void *pointer, size_t size, size_t new_size, void **window);
+SYSDEP_FUNC(VmRemap, void *pointer, size_t size, size_t new_size, int flags, void *new_address, void **window);
 SYSDEP_FUNC(SetSid, pid_t *sid);
 SYSDEP_FUNC(Tcgetattr, int fd, struct termios *attr);
 SYSDEP_FUNC(Tcsetattr, int, int, const struct termios *attr);
@@ -271,7 +274,7 @@ SYSDEP_FUNC(Msgrcv, int msqid, void *msgp, size_t msgsz, long msgtyp, int msgflg
 SYSDEP_FUNC(Msgsnd, int msqid, const void *msgp, size_t msgsz, int msgflg);
 SYSDEP_FUNC(MqOpen, const char *name, int oflag, mode_t mode, mq_attr *attr, mqd_t *out);
 SYSDEP_FUNC(MqUnlink, const char *name);
-SYSDEP_FUNC(MqReceive, mqd_t mqdes, char *msg_ptr, size_t msg_len, unsigned *msg_prio);
+SYSDEP_FUNC(MqReceive, mqd_t mqdes, char *msg_ptr, size_t msg_len, unsigned *msg_prio, ssize_t *length);
 SYSDEP_FUNC(MqGetAttr, mqd_t mqdes, mq_attr *mqstat);
 SYSDEP_FUNC(MqSetAttr, mqd_t mqdes, const mq_attr *mqstat, mq_attr *omqstat);
 SYSDEP_FUNC(AioRead, struct aiocb *cb);
@@ -282,6 +285,9 @@ SYSDEP_FUNC(AioSuspend, const struct aiocb *const list[], int n, const struct ti
 SYSDEP_FUNC(AioCancel, int fildes, struct aiocb *cb, int *result);
 SYSDEP_FUNC(AioError, const struct aiocb *cb, int *out);
 SYSDEP_FUNC(AioReturn, struct aiocb *cb, ssize_t *out);
+SYSDEP_FUNC(Tcgetsid, int fd, pid_t *sid_out);
+SYSDEP_FUNC(Tcgetpgrp, int fd, pid_t *pgrp_out);
+SYSDEP_FUNC(Tcsetpgrp, int fd, pid_t pgrp);
 #endif // __MLIBC_POSIX_OPTION
 
 #if __MLIBC_LINUX_OPTION

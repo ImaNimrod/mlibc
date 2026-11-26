@@ -142,22 +142,11 @@ int Sysdeps<Waitid>::operator()(idtype_t idtype, id_t id, siginfo_t *info, int o
 	if (resp.error() != managarm::posix::Errors::SUCCESS)
 		return resp.error() | toErrno;
 
+	info->si_signo = resp.signo();
 	info->si_pid = resp.pid();
 	info->si_uid = resp.uid();
-	info->si_code = resp.sig_code();
-	switch (info->si_code) {
-		case CLD_EXITED:
-			info->si_status = WEXITSTATUS(resp.sig_status());
-			break;
-		case CLD_KILLED:
-		case CLD_DUMPED:
-		case CLD_STOPPED:
-			info->si_signo = WSTOPSIG(resp.sig_status());
-			break;
-		case CLD_CONTINUED:
-			info->si_signo = SIGCHLD;
-			break;
-	}
+	info->si_code = resp.code();
+	info->si_status = resp.status();
 	return 0;
 }
 
@@ -172,10 +161,15 @@ void Sysdeps<Yield>::operator()() {
 	HEL_CHECK(helYield());
 }
 
-int Sysdeps<Sleep>::operator()(time_t *secs, long *nanos) {
+int Sysdeps<Sleep>::operator()(clockid_t clockid, time_t *secs, long *nanos) {
 	SignalGuard sguard;
 	// TODO: this only handles cancellations up to this point; the syscall does not get cancelled
 	mlibc::thread_testcancel();
+
+	if (clockid != CLOCK_REALTIME && clockid != CLOCK_TAI && clockid != CLOCK_MONOTONIC)
+		return EINVAL;
+	if (*secs < 0 || *nanos < 0 || *nanos > 999999999)
+		return EINVAL;
 
 	globalQueue.trim();
 
@@ -803,8 +797,8 @@ int Sysdeps<SetSchedparam>::operator()(void *tcb, int policy, const struct sched
 	return 0;
 }
 
-int Sysdeps<Clone>::operator()(void *tcb, pid_t *tid_out, void *stack) {
-	(void)tcb;
+int Sysdeps<Clone>::operator()(void *tp, pid_t *tid_out, void *stack) {
+	(void)tp;
 
 	HelWord posixErr = 0;
 	HelWord tid = 0;
@@ -830,16 +824,13 @@ int Sysdeps<Clone>::operator()(void *tcb, pid_t *tid_out, void *stack) {
 	return 0;
 }
 
-int Sysdeps<TcbSet>::operator()(void *pointer) {
+int Sysdeps<TpSet>::operator()(void *pointer) {
 #if defined(__x86_64__)
 	HEL_CHECK(helWriteFsBase(pointer));
 #elif defined(__aarch64__)
-	uintptr_t addr = reinterpret_cast<uintptr_t>(pointer);
-	addr += sizeof(Tcb) - 0x10;
-	asm volatile("msr tpidr_el0, %0" ::"r"(addr));
+	asm volatile("msr tpidr_el0, %0" ::"r"(pointer));
 #elif defined(__riscv) && __riscv_xlen == 64
-	uintptr_t tp = reinterpret_cast<uintptr_t>(pointer) + sizeof(Tcb);
-	asm volatile("mv tp, %0" : : "r"(tp) : "memory");
+	asm volatile("mv tp, %0" : : "r"(pointer) : "memory");
 #else
 #error Unknown architecture
 #endif

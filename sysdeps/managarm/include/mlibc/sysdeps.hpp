@@ -56,6 +56,8 @@ struct ManagarmSysdepTags :
 	Uname,
 	GetHostname,
 	Pwrite,
+	Preadv,
+	Pwritev,
 	Poll,
 	GetRusage,
 	Madvise,
@@ -180,7 +182,7 @@ struct ManagarmSysdepTags :
 	VmMap,
 	VmUnmap,
 	VmProtect,
-	TcbSet,
+	TpSet,
 #if MLIBC_BUILDING_RTLD
 	// Not supported: VmReadahead,
 #endif

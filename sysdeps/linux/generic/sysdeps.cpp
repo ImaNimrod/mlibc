@@ -26,6 +26,7 @@
 #include <mlibc/dlapi.hpp>
 #include <mlibc/thread-entry.hpp>
 #include <mlibc/thread-types.hpp>
+#include <mlibc/arch-defs.hpp>
 
 #if __MLIBC_POSIX_OPTION
 #include <net/if.h>
@@ -191,7 +192,7 @@ extern "C" void *__m68k_read_tp() {
 }
 #endif
 
-int Sysdeps<TcbSet>::operator()(void *pointer) {
+int Sysdeps<TpSet>::operator()(void *pointer) {
 #if defined(__x86_64__)
 	auto ret = do_syscall(SYS_arch_prctl, 0x1002 /* ARCH_SET_FS */, pointer);
 	if(int e = sc_error(ret); e)
@@ -212,18 +213,15 @@ int Sysdeps<TcbSet>::operator()(void *pointer) {
 	__ensure(!sc_error(ret));
 	asm volatile ("movw %w0, %%gs" : : "q"(desc.entry_number * 8 + 3) :);
 #elif defined(__riscv)
-	uintptr_t thread_data = reinterpret_cast<uintptr_t>(pointer) + sizeof(Tcb);
-	asm volatile ("mv tp, %0" :: "r"(thread_data));
+	asm volatile ("mv tp, %0" :: "r"(pointer));
 #elif defined (__aarch64__)
-	uintptr_t thread_data = reinterpret_cast<uintptr_t>(pointer) + sizeof(Tcb) - 0x10;
-	asm volatile ("msr tpidr_el0, %0" :: "r"(thread_data));
+	asm volatile ("msr tpidr_el0, %0" :: "r"(pointer));
 #elif defined (__m68k__)
-	auto ret = do_syscall(__NR_set_thread_area, (uintptr_t)pointer + 0x7000 + sizeof(Tcb));
+	auto ret = do_syscall(__NR_set_thread_area, (uintptr_t)pointer);
 	if(int e = sc_error(ret); e)
 		return e;
 #elif defined(__loongarch64)
-	uintptr_t thread_data = reinterpret_cast<uintptr_t>(pointer) + sizeof(Tcb);
-	asm volatile ("move $tp, %0" :: "r"(thread_data));
+	asm volatile ("move $tp, %0" :: "r"(pointer));
 #else
 #error "Missing architecture specific code."
 #endif
@@ -254,27 +252,12 @@ void Sysdeps<ThreadExit>::operator()() {
 #if !MLIBC_BUILDING_RTLD
 #include <abi-bits/clone-flags.h>
 
-int Sysdeps<Clone>::operator()(void *tcb, pid_t *pid_out, void *stack) {
+int Sysdeps<Clone>::operator()(void *tp, pid_t *pid_out, void *stack) {
 	unsigned long flags = CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND
 		| CLONE_THREAD | CLONE_SYSVSEM | CLONE_SETTLS
 		| CLONE_PARENT_SETTID;
 
-#if defined(__riscv) || defined(__loongarch64)
-	// TP should point to the address immediately after the TCB.
-	// TODO: We should change the sysdep so that we don't need to do this.
-	auto tls = reinterpret_cast<char *>(tcb) + sizeof(Tcb);
-	tcb = reinterpret_cast<void *>(tls);
-#elif defined(__aarch64__)
-	// TP should point to the address 16 bytes before the end of the TCB.
-	// TODO: We should change the sysdep so that we don't need to do this.
-	auto tp = reinterpret_cast<char *>(tcb) + sizeof(Tcb) - 0x10;
-	tcb = reinterpret_cast<void *>(tp);
-#elif defined(__m68k__)
-	// TP should point 0x7000 bytes past the end of the TCB.
-	// TODO: We should change the sysdep so that we don't need to do this.
-	auto tp = reinterpret_cast<uintptr_t>(tcb) + sizeof(Tcb) + 0x7000;
-	tcb = reinterpret_cast<void *>(tp);
-#elif defined(__i386__)
+#if defined(__i386__)
 	/* get the entry number, as we don't request a new one here */
 	uint32_t gs;
 	asm volatile("movw %%gs, %w0" : "=q"(gs));
@@ -282,7 +265,7 @@ int Sysdeps<Clone>::operator()(void *tcb, pid_t *pid_out, void *stack) {
 	auto user_desc = reinterpret_cast<struct user_desc *>(getAllocator().allocate(sizeof(struct user_desc)));
 
 	user_desc->entry_number = (gs & 0xffff) >> 3;
-	user_desc->base_addr = uintptr_t(tcb);
+	user_desc->base_addr = uintptr_t(tp);
 	user_desc->limit = 0xfffff;
 	user_desc->seg_32bit = 1;
 	user_desc->contents = 0;
@@ -291,14 +274,10 @@ int Sysdeps<Clone>::operator()(void *tcb, pid_t *pid_out, void *stack) {
 	user_desc->seg_not_present = 0;
 	user_desc->useable = 1;
 
-	tcb = reinterpret_cast<void *>(user_desc);
-#elif defined(__x86_64__)
-	// TP points at the TCB itself, nothing to adjust.
-#else
-#error "Missing architecture specific code."
+	tp = reinterpret_cast<void *>(user_desc);
 #endif
 
-	auto ret = __mlibc_spawn_thread(flags, stack, pid_out, nullptr, tcb);
+	auto ret = __mlibc_spawn_thread(flags, stack, pid_out, nullptr, tp);
 	if (ret < 0)
 		return ret;
 
@@ -461,9 +440,7 @@ int Sysdeps<ClockGetres>::operator()(int clock, time_t *secs, long *nanos) {
 	return 0;
 }
 
-int Sysdeps<Sleep>::operator()(time_t *secs, long *nanos) {
-	__ensure(*nanos < 1'000'000'000);
-
+int Sysdeps<Sleep>::operator()(clockid_t clockid, time_t *secs, long *nanos) {
 	struct timespec req = {
 		.tv_sec = *secs,
 		.tv_nsec = *nanos
@@ -471,9 +448,9 @@ int Sysdeps<Sleep>::operator()(time_t *secs, long *nanos) {
 	struct timespec rem = {};
 
 #if __INTPTR_WIDTH__ == 64
-	auto ret = do_cp_syscall(SYS_nanosleep, &req, &rem);
+	auto ret = do_cp_syscall(SYS_clock_nanosleep, clockid, 0, &req, &rem);
 #else
-	auto ret = do_cp_syscall(SYS_clock_nanosleep_time64, CLOCK_MONOTONIC, 0, &req, &rem);
+	auto ret = do_cp_syscall(SYS_clock_nanosleep_time64, clockid, 0, &req, &rem);
 #endif
 	if (int e = sc_error(ret); e)
 		return e;
@@ -485,7 +462,7 @@ int Sysdeps<Sleep>::operator()(time_t *secs, long *nanos) {
 
 int Sysdeps<Isatty>::operator()(int fd) {
 	unsigned short winsizeHack[4];
-	auto ret = do_syscall(SYS_ioctl, fd, 0x5413 /* TIOCGWINSZ */, &winsizeHack);
+	auto ret = do_syscall(SYS_ioctl, fd, TIOCGWINSZ, &winsizeHack);
 	if (int e = sc_error(ret); e)
 		return e;
 
@@ -697,6 +674,23 @@ int Sysdeps<Writev>::operator()(int fd, const struct iovec *iovs, int iovc, ssiz
 
 int Sysdeps<Pwrite>::operator()(int fd, const void *buf, size_t n, off_t off, ssize_t *bytes_written) {
 	auto ret = do_cp_syscall(SYS_pwrite64, fd, buf, n, off);
+	if (int e = sc_error(ret); e)
+		return e;
+	*bytes_written = sc_int_result<ssize_t>(ret);
+	return 0;
+}
+
+// The kernel takes the offset as two longs (low, high) on all architectures.
+int Sysdeps<Preadv>::operator()(int fd, const struct iovec *iovs, int iovc, off_t off, ssize_t *bytes_read) {
+	auto ret = do_cp_syscall(SYS_preadv, fd, iovs, iovc, (long)off, (long)((uint64_t)off >> 32));
+	if (int e = sc_error(ret); e)
+		return e;
+	*bytes_read = sc_int_result<ssize_t>(ret);
+	return 0;
+}
+
+int Sysdeps<Pwritev>::operator()(int fd, const struct iovec *iovs, int iovc, off_t off, ssize_t *bytes_written) {
+	auto ret = do_cp_syscall(SYS_pwritev, fd, iovs, iovc, (long)off, (long)((uint64_t)off >> 32));
 	if (int e = sc_error(ret); e)
 		return e;
 	*bytes_written = sc_int_result<ssize_t>(ret);
@@ -1371,8 +1365,8 @@ int Sysdeps<Mincore>::operator()(void *addr, size_t length, unsigned char *vec) 
 	return 0;
 }
 
-int Sysdeps<VmRemap>::operator()(void *pointer, size_t size, size_t new_size, void **window) {
-	auto ret = do_syscall(SYS_mremap, pointer, size, new_size, MREMAP_MAYMOVE);
+int Sysdeps<VmRemap>::operator()(void *pointer, size_t size, size_t new_size, int flags, void *new_address, void **window) {
+	auto ret = do_syscall(SYS_mremap, pointer, size, new_size, flags, new_address);
 	// TODO: musl fixes up EPERM errors from the kernel.
 	if(int e = sc_error(ret); e)
 		return e;
@@ -2303,7 +2297,7 @@ int Sysdeps<Sysconf>::operator()(int num, long *ret) {
 				return e;
 			}
 			unsigned unit = (info.mem_unit) ? info.mem_unit : 1;
-			*ret = std::min(long((info.totalram * unit) / PAGE_SIZE), LONG_MAX);
+			*ret = std::min(long((info.totalram * unit) / mlibc::page_size), LONG_MAX);
 			break;
 		}
 		case _SC_CHILD_MAX: {
@@ -2835,7 +2829,7 @@ int Sysdeps<MqUnlink>::operator()(const char *name) {
 	return 0;
 }
 
-int Sysdeps<MqReceive>::operator()(mqd_t mqdes, char *msg_ptr, size_t msg_len, unsigned *msg_prio) {
+int Sysdeps<MqReceive>::operator()(mqd_t mqdes, char *msg_ptr, size_t msg_len, unsigned *msg_prio, ssize_t *length) {
 #if defined(SYS_mq_timedreceive_time64)
 	auto ret = do_cp_syscall(SYS_mq_timedreceive_time64, mqdes, msg_ptr, msg_len, msg_prio, nullptr);
 #else
@@ -2843,6 +2837,7 @@ int Sysdeps<MqReceive>::operator()(mqd_t mqdes, char *msg_ptr, size_t msg_len, u
 #endif
 	if (int e = sc_error(ret); e)
 		return e;
+	*length = sc_int_result<ssize_t>(ret);
 	return 0;
 }
 

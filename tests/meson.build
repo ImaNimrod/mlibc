@@ -137,6 +137,7 @@ all_test_cases = [
 	'posix/regex-highbyte',
 	'posix/sigtimedwait',
 	'posix/if_indextoname',
+	'posix/preadv-pwritev',
 	'posix/readv-writev',
 	'posix/posix-timer',
 	'posix/strdupa',
@@ -180,6 +181,7 @@ all_test_cases = [
 	'posix/aio',
 	'posix/if_nameindex',
 	'posix/limits-abi',
+	'posix/clock_nanosleep',
 	'glibc/getopt',
 	'glibc/ffsl-ffsll',
 	'glibc/error_message_count',
@@ -238,6 +240,8 @@ host_libc_excluded_test_cases = [
 	'glibc/error_at_line', # These tests depend on mlibc error messages.
 	'rtld/search-order', # See rtld/search-order/meson.build.
 	'rtld/fail-load', # glibc gives non-deterministic errors
+	'rtld/global', # glibc ignores DF_1_GLOBAL
+	'rtld/interpose', # glibc ignores DF_1_INTERPOSE
 ]
 host_libc_noasan_test_cases = [
 	'posix/pthread_cancel',

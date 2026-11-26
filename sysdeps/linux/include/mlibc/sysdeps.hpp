@@ -14,6 +14,8 @@ struct LinuxSysdepTags :
 	Readv,
 	Writev,
 	Pwrite,
+	Preadv,
+	Pwritev,
 	Access,
 	Faccessat,
 	Dup,
@@ -289,7 +291,7 @@ struct LinuxSysdepTags :
 	VmMap,
 	VmUnmap,
 	VmProtect,
-	TcbSet,
+	TpSet,
 #if MLIBC_BUILDING_RTLD
 	// Not supported: VmReadahead,
 #endif
