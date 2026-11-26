@@ -104,8 +104,8 @@ namespace mlibc {
 #endif
 
     extern "C" void __mlibc_thread_trampoline(void* (*fn)(void*), Tcb* tcb, void* arg) {
-        if (mlibc::sysdep<TcbSet>(tcb)) {
-            __ensure(!"failed to set tcb for new thread");
+        if (mlibc::sysdep<TpSet>(tcb)) {
+            __ensure(!"failed to set tp for new thread");
         }
 
         while (__atomic_load_n(&tcb->tid, __ATOMIC_RELAXED) == 0) {

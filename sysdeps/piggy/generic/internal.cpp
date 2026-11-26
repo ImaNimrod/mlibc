@@ -20,7 +20,7 @@ namespace mlibc {
         sysdep<Exit>(1);
     }
 
-    int Sysdeps<TcbSet>::operator()(void* pointer) {
+    int Sysdeps<TpSet>::operator()(void* pointer) {
         long ret = syscall2(SYS_ARCHCTL, ARCHCTL_SET_FSBASE, (long) pointer);
         if (ret < 0) {
             return -ret;

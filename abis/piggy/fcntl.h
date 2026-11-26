@@ -1,6 +1,9 @@
 #ifndef _ABIBITS_FCNTL_H
 #define _ABIBITS_FCNTL_H
 
+#include <abi-bits/pid_t.h>
+#include <bits/off_t.h>
+
 #define O_PATH      01000
 
 #define O_RDONLY    00000
@@ -49,5 +52,13 @@
 #define AT_SYMLINK_FOLLOW   0
 #define AT_EACCESS          0
 #define AT_NO_AUTOMOUNT     0
+
+struct flock {
+    short l_type;
+    short l_whence;
+    off_t l_start;
+    off_t l_len;
+    pid_t l_pid;
+};
 
 #endif /* _ABIBITS_FCNTL_H */

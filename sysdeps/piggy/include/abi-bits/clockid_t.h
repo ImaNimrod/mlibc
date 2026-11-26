@@ -1,1 +1,1 @@
-../../../../abis/linux/clockid_t.h
+../../../../abis/piggy/clockid_t.h

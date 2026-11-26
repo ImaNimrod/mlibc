@@ -48,7 +48,7 @@ struct PiggySysdepTags :
     // internal.cpp
     LibcLog,
     LibcPanic,
-    TcbSet,
+    TpSet,
     FutexTid,
     FutexWait,
     FutexWake,

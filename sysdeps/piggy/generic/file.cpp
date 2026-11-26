@@ -367,11 +367,25 @@ namespace mlibc {
         return sysdep<Ioctl>(fd, TCGETS, (void*) attr, &ret);
     }
 
-    int Sysdeps<Tcsetattr>::operator()(int fd, int act, const struct termios* attr){
-        (void) act;
+    int Sysdeps<Tcsetattr>::operator()(int fd, int optional_action, const struct termios *attr) {
+        unsigned long request;
+
+        switch (optional_action) {
+            case TCSANOW:
+                request = TCSETS;
+                break;
+            case TCSADRAIN:
+                request = TCSETSW;
+                break;
+            case TCSAFLUSH:
+                request = TCSETSF;
+                break;
+            default:
+                return EINVAL;
+        }
 
         int ret;
-        return sysdep<Ioctl>(fd, TCSETS, (void*) attr, &ret);
+        return sysdep<Ioctl>(fd, request, (void*) attr, &ret);
     }
 
     int Sysdeps<Tcgetwinsize>::operator()(int fd, struct winsize* winsz) {
