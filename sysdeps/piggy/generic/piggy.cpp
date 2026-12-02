@@ -8,7 +8,7 @@
 
 #ifndef MLIBC_BUILDING_RTLD
 
-int archctl(int op, void *arg) {
+int archctl(int op, void* arg) {
     long ret = syscall2(SYS_ARCHCTL, op, (long) arg);
     if (ret < 0) {
         errno = -ret;
@@ -18,7 +18,7 @@ int archctl(int op, void *arg) {
     return 0;
 }
 
-int mount(const char *source, const char *target, const char *fstype) {
+int mount(const char* source, const char* target, const char* fstype) {
     long ret = syscall3(SYS_MOUNT, (long) source, (long) target, (long) fstype);
     if (ret < 0) {
         errno = -ret;

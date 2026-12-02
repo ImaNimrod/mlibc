@@ -94,6 +94,8 @@ struct PiggySysdepTags :
     Sockname,
     Peername,
     Shutdown,
+    GetSockopt,
+    SetSockopt,
 
     // task.cpp
     Fork,

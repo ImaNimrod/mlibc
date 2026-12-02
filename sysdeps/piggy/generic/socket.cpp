@@ -83,4 +83,22 @@ namespace mlibc {
 
         return 0;
     }
+
+    int Sysdeps<GetSockopt>::operator()(int fd, int layer, int number, void * __restrict buffer, socklen_t* __restrict size) {
+        long ret = syscall5(SYS_GETSOCKOPT, fd, layer, number, (long) buffer, (long) size);
+        if (ret < 0) {
+            return -ret;
+        }
+
+        return 0;
+    }
+
+    int Sysdeps<SetSockopt>::operator()(int fd, int layer, int number, const void * __restrict buffer, socklen_t size) {
+        long ret = syscall5(SYS_SETSOCKOPT, fd, layer, number, (long) buffer, size);
+        if (ret < 0) {
+            return -ret;
+        }
+
+        return 0;
+    }
 } // namespace mlibc

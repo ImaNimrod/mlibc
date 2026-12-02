@@ -14,6 +14,7 @@ libc_sources += files(
   'generic/file.cpp',
   'generic/internal.cpp',
   'generic/misc.cpp',
+  'generic/mntent.cpp',
   'generic/piggy.cpp',
   'generic/signal.cpp',
   'generic/socket.cpp',
@@ -82,6 +83,7 @@ if not no_headers
   install_headers(
     'include/piggy/archctl.h',
     'include/piggy/hwclock.h',
+    'include/piggy/mntent.h',
     'include/piggy/mount.h',
     'include/piggy/route.h',
     'include/piggy/powerctl.h',

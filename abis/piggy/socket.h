@@ -35,43 +35,10 @@ struct mmsghdr {
 #define SOCK_NONBLOCK   (1 << 15)
 #define SOCK_CLOEXEC    (1 << 16)
 
-#define SOL_SOCKET 1
-#define SOL_IPV6 41
-#define SOL_PACKET 263
-#define SOL_NETLINK 270
+#define SOL_SOCKET      1
 
-#define SO_ACCEPTCONN 1
-#define SO_BROADCAST 2
-#define SO_DEBUG 3
-#define SO_DONTROUTE 4
-#define SO_ERROR 5
-#define SO_KEEPALIVE 6
-#define SO_LINGER 7
-#define SO_OOBINLINE 8
-#define SO_RCVBUF 9
-#define SO_RCVLOWAT 10
-#define SO_RCVTIMEO 11
-#define SO_REUSEADDR 12
-#define SO_SNDBUF 13
-#define SO_SNDLOWAT 14
-#define SO_SNDTIMEO 15
-#define SO_TYPE 16
-#define SO_SNDBUFFORCE 17
-#define SO_PEERCRED 18
-#define SO_ATTACH_FILTER 19
-#define SO_PASSCRED 20
-#define SO_RCVBUFFORCE 21
-#define SO_DETACH_FILTER 22
-#define SO_PROTOCOL 23
-#define SO_REUSEPORT 24
-#define SO_TIMESTAMP 25
-#define SO_PEERSEC 26
-#define SO_BINDTODEVICE 27
-#define SO_DOMAIN 28
-#define SO_PASSSEC 29
-#define SO_TIMESTAMPNS 30
-#define SO_PRIORITY 31
-#define SO_MARK 32
+#define SO_BROADCAST    1
+#define SO_TYPE         2
 
 #define SOMAXCONN 128
 
